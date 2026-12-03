@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle, Circle } from 'lucide-react';
 import { addDoc, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, Timestamp, where } from 'firebase/firestore';
 import { addCalendarDays, amsterdamDateKey, buildWeeklySchedule, isoWeekOf, mondayOf } from './weeklyTaskSchedule';
 
@@ -16,7 +17,7 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
     const [today, setToday] = useState(amsterdamDateKey);
     const currentMonday = mondayOf(today);
     const [selectedWeek, setSelectedWeek] = useState(() => initialWeek || null);
-    const monday = selectedWeek || currentMonday;
+    const monday = (admin && selectedWeek) || currentMonday;
     const [loaded, setLoaded] = useState({});
     const [loadError, setLoadError] = useState(false);
     const [actionError, setActionError] = useState('');
@@ -147,14 +148,14 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
                     });
                 }}>+ Weektaak</button>}
             </div>
-            <div className="my-3 flex flex-wrap items-center gap-x-3">
+            {admin && <div className="my-3 flex flex-wrap items-center gap-x-3">
                 <button type="button" className={linkClass} disabled={pending} aria-label="Vorige week" onClick={() => changeWeek(-1)}>‹</button>
                 <span className="text-sm font-semibold text-slate-700 dark:text-slate-100">{labelWeek(monday)} <span className="block font-normal">{labelDate(monday)} t/m {labelDate(addCalendarDays(monday, 6))}</span></span>
                 <button type="button" className={linkClass} disabled={pending} aria-label="Volgende week" onClick={() => changeWeek(1)}>›</button>
                 {monday !== currentMonday && <button type="button" className={linkClass} disabled={pending} onClick={() => {
                     setSelectedWeek(null); setForm(null); setRemoveId(null);
                 }}>Deze week</button>}
-            </div>
+            </div>}
             {loadError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">Weektaken konden niet worden geladen.</p>}
             {actionError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{actionError}</p>}
             {admin && form && <form onSubmit={save} className="mb-4 flex flex-wrap items-end gap-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-700">
@@ -176,19 +177,18 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
             {!ready && !loadError && <p role="status" className="text-sm text-slate-500">Weektaken laden…</p>}
             {ready && (schedule.length === 0 ?
                 <p className="text-sm text-slate-500 dark:text-slate-400">Geen taken voor deze week.</p> :
-                <ul className="divide-y divide-slate-200 dark:divide-slate-700" aria-label="Taken voor deze week">
+                <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-700" aria-label="Taken voor deze week">
                     {schedule.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 py-1 text-slate-800 dark:text-slate-100">
-                        {!admin && <input type="checkbox" className="h-5 w-5 shrink-0" checked={task.doneThisWeek}
-                            aria-label={task.title + (task.doneThisWeek ? ' opnieuw openen' : ' afvinken')}
-                            disabled={pending || monday !== currentMonday || (task.doneThisWeek && task.completedByUid !== user.uid)}
-                            onChange={() => toggle(task)} />}
-                        <div className="min-w-0 grow break-words">
-                            <span className={task.doneThisWeek ? 'line-through' : ''}>{task.title}</span>
-                            <p className="text-xs text-slate-500 dark:text-slate-300">
-                                {task.doneThisWeek ? 'Afgevinkt door ' + task.completedByName :
-                                    (task.carriedOver ? 'Doorgeschoven · ' : '') + (priorities[task.priority] || priorities.medium)}
-                            </p>
-                        </div>
+                        {admin ? <WeeklyTaskDetails task={task} /> :
+                            <button type="button" role="checkbox" aria-checked={task.doneThisWeek} aria-label={task.title}
+                                className="group flex min-h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left enabled:hover:bg-slate-50 enabled:dark:hover:bg-slate-700/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 disabled:cursor-default"
+                                disabled={pending || monday !== currentMonday || (task.doneThisWeek && task.completedByUid !== user.uid)}
+                                onClick={() => toggle(task)}>
+                                {task.doneThisWeek ?
+                                    <CheckCircle aria-hidden="true" size={24} className="shrink-0 text-green-500" /> :
+                                    <Circle aria-hidden="true" size={24} className="shrink-0 text-slate-400 dark:text-slate-500 group-enabled:group-hover:text-sky-500" />}
+                                <WeeklyTaskDetails task={task} />
+                            </button>}
                         {admin && !task.completedDate && <>
                             <button type="button" className={linkClass} disabled={pending} onClick={() => {
                                 setRemoveId(null); setForm({ ...task, originalWeek: task.scheduledWeek });
@@ -202,5 +202,18 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
                     </li>)}
                 </ul>)}
         </section>
+    );
+}
+
+
+function WeeklyTaskDetails({ task }) {
+    return (
+        <span className="min-w-0 grow break-words">
+            <span className={task.doneThisWeek ? 'line-through' : ''}>{task.title}</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-300">
+                {task.doneThisWeek ? 'Afgevinkt door ' + task.completedByName :
+                    (task.carriedOver ? 'Doorgeschoven · ' : '') + (priorities[task.priority] || priorities.medium)}
+            </span>
+        </span>
     );
 }
