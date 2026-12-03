@@ -2,9 +2,11 @@
 
 The app stores shared tasks at
 `artifacts/{appId}/public/data/weekly_tasks/{taskId}`. Admins schedule each
-task on a date. Workers see a Monday–Sunday list in **Taken**, and any one
-worker can mark a task done for everyone. One open record rolls forward on the
-same weekday in Europe/Amsterdam. No background job, document copy, or
+task for a whole week, with no assigned day. Workers see one shared checklist
+for Monday through Sunday in **Taken**, and any one
+worker can mark a task done for everyone. One open record rolls forward into the next
+week in Europe/Amsterdam. The stored `scheduledWeek` is the ISO date of its
+Monday, used as a week identifier only. No background job, document copy, or
 database migration is needed. The screen refreshes the week even on a tablet
 left open. Existing daily tasks and already scheduled extras are unchanged.
 

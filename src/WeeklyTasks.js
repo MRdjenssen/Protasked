@@ -1,17 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { addDoc, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, Timestamp, where } from 'firebase/firestore';
-import { addCalendarDays, amsterdamDateKey, buildWeeklySchedule, mondayOf } from './weeklyTaskSchedule';
+import { addCalendarDays, amsterdamDateKey, buildWeeklySchedule, isoWeekOf, mondayOf } from './weeklyTaskSchedule';
 
 const formatDay = new Intl.DateTimeFormat('nl-NL', { dateStyle: 'full', timeZone: 'UTC' });
 const labelDate = (key) => formatDay.format(new Date(key + 'T00:00:00Z'));
+const labelWeek = (monday) => {
+    const { year, week } = isoWeekOf(monday);
+    return 'Week ' + week + ' · ' + year;
+};
 const priorities = { low: 'Laag', medium: 'Normaal', high: 'Hoog' };
 const linkClass = 'px-2 py-2 text-sm font-semibold text-sky-700 dark:text-sky-300 disabled:opacity-50';
 
-export default function WeeklyTasks({ db, appId, user, admin = false, initialDate }) {
+export default function WeeklyTasks({ db, appId, user, admin = false, initialWeek }) {
     const path = 'artifacts/' + appId + '/public/data/weekly_tasks';
     const [today, setToday] = useState(amsterdamDateKey);
     const currentMonday = mondayOf(today);
-    const [selectedWeek, setSelectedWeek] = useState(() => initialDate ? mondayOf(initialDate) : null);
+    const [selectedWeek, setSelectedWeek] = useState(() => initialWeek || null);
     const monday = selectedWeek || currentMonday;
     const [loaded, setLoaded] = useState({});
     const [loadError, setLoadError] = useState(false);
@@ -75,7 +79,7 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialDat
     const save = (event) => {
         event.preventDefault();
         if (!form.title.trim()) return;
-        const changes = { title: form.title.trim(), scheduledDate: form.scheduledDate, priority: form.priority };
+        const changes = { title: form.title.trim(), scheduledWeek: form.scheduledWeek, priority: form.priority };
         perform(async () => {
             if (form.id) {
                 const ref = doc(db, path, form.id);
@@ -90,8 +94,8 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialDat
                     completedAt: null, completedByUid: null, completedByName: null
                 });
             }
-            const week = mondayOf(changes.scheduledDate);
-            setSelectedWeek(week === currentMonday ? null : week);
+            const week = changes.scheduledWeek;
+            if (!form.id || week !== form.originalWeek) setSelectedWeek(week === currentMonday ? null : week);
             setForm(null);
         }, 'De weektaak kon niet worden opgeslagen. Probeer het opnieuw.');
     };
@@ -108,7 +112,7 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialDat
                     if (latest.completedByUid !== user.uid || !latest.completedAt ||
                         mondayOf(amsterdamDateKey(latest.completedAt.toDate())) !== monday) return;
                     tx.update(ref, { completedAt: null, completedByUid: null, completedByName: null });
-                } else if (!latest.completedAt && mondayOf(latest.scheduledDate) <= monday) {
+                } else if (!latest.completedAt && latest.scheduledWeek && latest.scheduledWeek <= monday) {
                     tx.update(ref, {
                         completedAt: serverTimestamp(), completedByUid: user.uid,
                         completedByName: typeof user.name === 'string' && user.name.length > 0 && user.name.length <= 120 ? user.name : 'Medewerker'
@@ -133,19 +137,19 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialDat
             <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                     <h2 className="text-xl font-bold text-slate-800 dark:text-white">Weektaken</h2>
-                    <p className="text-sm text-slate-500 dark:text-slate-300">Open taken schuiven door naar dezelfde dag van de volgende week.</p>
+                    <p className="text-sm text-slate-500 dark:text-slate-300">Taken kunnen de hele week worden afgevinkt. Open taken schuiven door naar de volgende week.</p>
                 </div>
                 {admin && <button type="button" className="btn-primary" disabled={pending || !ready} onClick={() => {
                     setRemoveId(null);
                     setForm({
                         title: '', priority: 'medium',
-                        scheduledDate: initialDate && mondayOf(initialDate) === monday ? initialDate : (monday === currentMonday ? today : monday)
+                        scheduledWeek: monday
                     });
                 }}>+ Weektaak</button>}
             </div>
             <div className="my-3 flex flex-wrap items-center gap-x-3">
                 <button type="button" className={linkClass} disabled={pending} aria-label="Vorige week" onClick={() => changeWeek(-1)}>‹</button>
-                <span className="text-sm font-semibold text-slate-700 dark:text-slate-100">{labelDate(monday)} t/m {labelDate(addCalendarDays(monday, 6))}</span>
+                <span className="text-sm font-semibold text-slate-700 dark:text-slate-100">{labelWeek(monday)} <span className="block font-normal">{labelDate(monday)} t/m {labelDate(addCalendarDays(monday, 6))}</span></span>
                 <button type="button" className={linkClass} disabled={pending} aria-label="Volgende week" onClick={() => changeWeek(1)}>›</button>
                 {monday !== currentMonday && <button type="button" className={linkClass} disabled={pending} onClick={() => {
                     setSelectedWeek(null); setForm(null); setRemoveId(null);
@@ -155,43 +159,48 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialDat
             {actionError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{actionError}</p>}
             {admin && form && <form onSubmit={save} className="mb-4 flex flex-wrap items-end gap-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-700">
                 <label className="min-w-0 grow text-sm">Taak<input className="input-style block w-full" required maxLength={200} value={form.title} onChange={event => setForm({ ...form, title: event.target.value })} /></label>
-                <label className="text-sm">Ingepland op<input className="input-style block" required type="date" min="2000-01-01" max="2099-12-31" value={form.scheduledDate} onChange={event => setForm({ ...form, scheduledDate: event.target.value })} /></label>
+                <fieldset className="text-sm">
+                    <legend>Ingeplande week</legend>
+                    <div className="flex items-center gap-2">
+                        <button type="button" className={linkClass} disabled={pending} aria-label="Plan een week eerder"
+                            onClick={() => setForm({ ...form, scheduledWeek: addCalendarDays(form.scheduledWeek, -7) })}>‹</button>
+                        <output aria-live="polite">{labelWeek(form.scheduledWeek)}</output>
+                        <button type="button" className={linkClass} disabled={pending} aria-label="Plan een week later"
+                            onClick={() => setForm({ ...form, scheduledWeek: addCalendarDays(form.scheduledWeek, 7) })}>›</button>
+                    </div>
+                </fieldset>
                 <label className="text-sm">Prioriteit<select className="input-style block" value={form.priority} onChange={event => setForm({ ...form, priority: event.target.value })}>{Object.entries(priorities).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
                 <button type="submit" className="btn-primary" disabled={pending || !ready}>Opslaan</button>
                 <button type="button" className={linkClass} disabled={pending} onClick={() => setForm(null)}>Annuleren</button>
             </form>}
             {!ready && !loadError && <p role="status" className="text-sm text-slate-500">Weektaken laden…</p>}
-            {ready && <div className="divide-y divide-slate-200 dark:divide-slate-700">
-                {schedule.map(({ date, tasks }) => <div key={date} className="py-2">
-                    <h3 className="text-sm font-semibold capitalize text-slate-700 dark:text-slate-200">{labelDate(date)}</h3>
-                    {tasks.length === 0 ? <p className="text-sm text-slate-500 dark:text-slate-400">Geen weektaken</p> :
-                        <ul className="space-y-1">
-                            {tasks.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 py-1 text-slate-800 dark:text-slate-100">
-                                {!admin && <input type="checkbox" className="h-5 w-5 shrink-0" checked={task.doneThisWeek}
-                                    aria-label={task.title + (task.doneThisWeek ? ' opnieuw openen' : ' afvinken')}
-                                    disabled={pending || monday !== currentMonday || (task.doneThisWeek && task.completedByUid !== user.uid)}
-                                    onChange={() => toggle(task)} />}
-                                <div className="min-w-0 grow break-words">
-                                    <span className={task.doneThisWeek ? 'line-through' : ''}>{task.title}</span>
-                                    <p className="text-xs text-slate-500 dark:text-slate-300">
-                                        {task.doneThisWeek ? 'Afgevinkt door ' + task.completedByName :
-                                            (task.carriedOver ? 'Doorgeschoven · ' : '') + (priorities[task.priority] || priorities.medium)}
-                                    </p>
-                                </div>
-                                {admin && !task.completedDate && <>
-                                    <button type="button" className={linkClass} disabled={pending} onClick={() => {
-                                        setRemoveId(null); setForm(task);
-                                    }}>Bewerken</button>
-                                    <button type="button" className={linkClass} disabled={pending} onClick={() => setRemoveId(task.id)}>Verwijderen</button>
-                                </>}
-                                {removeId === task.id && <div className="w-full text-sm">Weektaak verwijderen?{' '}
-                                    <button type="button" className={linkClass} disabled={pending} onClick={() => remove(task.id)}>Ja, verwijderen</button>
-                                    <button type="button" className={linkClass} disabled={pending} onClick={() => setRemoveId(null)}>Annuleren</button>
-                                </div>}
-                            </li>)}
-                        </ul>}
-                </div>)}
-            </div>}
+            {ready && (schedule.length === 0 ?
+                <p className="text-sm text-slate-500 dark:text-slate-400">Geen taken voor deze week.</p> :
+                <ul className="divide-y divide-slate-200 dark:divide-slate-700" aria-label="Taken voor deze week">
+                    {schedule.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 py-1 text-slate-800 dark:text-slate-100">
+                        {!admin && <input type="checkbox" className="h-5 w-5 shrink-0" checked={task.doneThisWeek}
+                            aria-label={task.title + (task.doneThisWeek ? ' opnieuw openen' : ' afvinken')}
+                            disabled={pending || monday !== currentMonday || (task.doneThisWeek && task.completedByUid !== user.uid)}
+                            onChange={() => toggle(task)} />}
+                        <div className="min-w-0 grow break-words">
+                            <span className={task.doneThisWeek ? 'line-through' : ''}>{task.title}</span>
+                            <p className="text-xs text-slate-500 dark:text-slate-300">
+                                {task.doneThisWeek ? 'Afgevinkt door ' + task.completedByName :
+                                    (task.carriedOver ? 'Doorgeschoven · ' : '') + (priorities[task.priority] || priorities.medium)}
+                            </p>
+                        </div>
+                        {admin && !task.completedDate && <>
+                            <button type="button" className={linkClass} disabled={pending} onClick={() => {
+                                setRemoveId(null); setForm({ ...task, originalWeek: task.scheduledWeek });
+                            }}>Bewerken</button>
+                            <button type="button" className={linkClass} disabled={pending} onClick={() => setRemoveId(task.id)}>Verwijderen</button>
+                        </>}
+                        {removeId === task.id && <div className="w-full text-sm">Weektaak verwijderen?{' '}
+                            <button type="button" className={linkClass} disabled={pending} onClick={() => remove(task.id)}>Ja, verwijderen</button>
+                            <button type="button" className={linkClass} disabled={pending} onClick={() => setRemoveId(null)}>Annuleren</button>
+                        </div>}
+                    </li>)}
+                </ul>)}
         </section>
     );
 }

@@ -16,7 +16,7 @@ jest.mock('firebase/firestore', () => ({
 }));
 
 const record = (data) => ({ id: 'one', data: () => data });
-const task = { title: 'Reinig de stofzuigers', scheduledDate: '2026-12-03', priority: 'medium', completedAt: null };
+const task = { title: 'Reinig de stofzuigers', scheduledWeek: '2026-11-30', priority: 'medium', completedAt: null };
 const worker = { uid: 'worker-1', name: 'Testwerker' };
 let container;
 let root;
@@ -43,26 +43,29 @@ function mockTasks(open, completed = []) {
         return () => {};
     });
 }
-function render(user = worker, admin = false, initialDate) {
-    act(() => root.render(<WeeklyTasks db={{}} appId="demo" user={user} admin={admin} initialDate={initialDate} />));
+function render(user = worker, admin = false, initialWeek) {
+    act(() => root.render(<WeeklyTasks db={{}} appId="demo" user={user} admin={admin} initialWeek={initialWeek} />));
 }
 function button(label) {
     return [...container.querySelectorAll('button')].find(item => item.textContent === label);
 }
 
-test('admin can add a weekly task from an existing calendar day', async () => {
+test('admin schedules a task for an entire week without selecting a day', async () => {
     mockTasks([]);
-    render({ uid: 'admin' }, true, '2026-12-04');
+    render({ uid: 'admin' }, true, '2026-11-30');
     act(() => button('+ Weektaak').click());
     const input = container.querySelector('input[maxlength]');
-    expect(container.querySelector('input[type=date]').value).toBe('2026-12-04');
+    expect(container.querySelector('input[type=date]')).toBeNull();
+    expect(container.querySelector('output').textContent).toBe('Week 49 · 2026');
+    act(() => container.querySelector('[aria-label="Plan een week later"]').click());
+    expect(container.querySelector('output').textContent).toBe('Week 50 · 2026');
     act(() => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Wasstraat inspecteren');
         input.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => container.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     expect(addDoc).toHaveBeenCalledWith('artifacts/demo/public/data/weekly_tasks', expect.objectContaining({
-        createdBy: 'admin', scheduledDate: '2026-12-04', title: 'Wasstraat inspecteren', completedAt: null
+        createdBy: 'admin', scheduledWeek: '2026-12-07', title: 'Wasstraat inspecteren', completedAt: null
     }));
 });
 
@@ -87,4 +90,16 @@ test('another worker sees the shared completion but cannot undo it', () => {
     expect(checkbox.checked).toBe(true);
     expect(checkbox.disabled).toBe(true);
     expect(container.textContent).toContain('Afgevinkt door Testwerker');
+});
+
+test('the checklist stays available through Sunday and rolls over on Amsterdam Monday', () => {
+    jest.setSystemTime(new Date('2026-12-06T22:59:50Z'));
+    mockTasks([task]);
+    render();
+    expect(container.querySelector('[aria-label="Taken voor deze week"] li')).not.toBeNull();
+    expect(container.querySelector('input[type=checkbox]').disabled).toBe(false);
+    expect(container.textContent).not.toContain('Doorgeschoven');
+    act(() => jest.advanceTimersByTime(15_000));
+    expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+    expect(container.textContent).toContain('Doorgeschoven');
 });
