@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle, Circle } from 'lucide-react';
 import { addDoc, collection, doc, onSnapshot, query, runTransaction, serverTimestamp, Timestamp, where } from 'firebase/firestore';
 import { addCalendarDays, amsterdamDateKey, buildWeeklySchedule, isoWeekOf, mondayOf } from './weeklyTaskSchedule';
 
@@ -178,17 +179,16 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
                 <p className="text-sm text-slate-500 dark:text-slate-400">Geen taken voor deze week.</p> :
                 <ul className="divide-y divide-slate-200 dark:divide-slate-700" aria-label="Taken voor deze week">
                     {schedule.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 py-1 text-slate-800 dark:text-slate-100">
-                        {!admin && <input type="checkbox" className="h-5 w-5 shrink-0" checked={task.doneThisWeek}
-                            aria-label={task.title + (task.doneThisWeek ? ' opnieuw openen' : ' afvinken')}
-                            disabled={pending || monday !== currentMonday || (task.doneThisWeek && task.completedByUid !== user.uid)}
-                            onChange={() => toggle(task)} />}
-                        <div className="min-w-0 grow break-words">
-                            <span className={task.doneThisWeek ? 'line-through' : ''}>{task.title}</span>
-                            <p className="text-xs text-slate-500 dark:text-slate-300">
-                                {task.doneThisWeek ? 'Afgevinkt door ' + task.completedByName :
-                                    (task.carriedOver ? 'Doorgeschoven · ' : '') + (priorities[task.priority] || priorities.medium)}
-                            </p>
-                        </div>
+                        {admin ? <WeeklyTaskDetails task={task} /> :
+                            <button type="button" role="checkbox" aria-checked={task.doneThisWeek} aria-label={task.title}
+                                className="group flex min-h-11 w-full min-w-0 items-center gap-3 rounded-lg px-2 py-2 text-left enabled:hover:bg-slate-50 enabled:dark:hover:bg-slate-700/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-500 disabled:cursor-default"
+                                disabled={pending || monday !== currentMonday || (task.doneThisWeek && task.completedByUid !== user.uid)}
+                                onClick={() => toggle(task)}>
+                                {task.doneThisWeek ?
+                                    <CheckCircle aria-hidden="true" size={24} className="shrink-0 text-green-500" /> :
+                                    <Circle aria-hidden="true" size={24} className="shrink-0 text-slate-400 dark:text-slate-500 group-enabled:group-hover:text-sky-500" />}
+                                <WeeklyTaskDetails task={task} />
+                            </button>}
                         {admin && !task.completedDate && <>
                             <button type="button" className={linkClass} disabled={pending} onClick={() => {
                                 setRemoveId(null); setForm({ ...task, originalWeek: task.scheduledWeek });
@@ -202,5 +202,18 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
                     </li>)}
                 </ul>)}
         </section>
+    );
+}
+
+
+function WeeklyTaskDetails({ task }) {
+    return (
+        <span className="min-w-0 grow break-words">
+            <span className={task.doneThisWeek ? 'line-through' : ''}>{task.title}</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-300">
+                {task.doneThisWeek ? 'Afgevinkt door ' + task.completedByName :
+                    (task.carriedOver ? 'Doorgeschoven · ' : '') + (priorities[task.priority] || priorities.medium)}
+            </span>
+        </span>
     );
 }

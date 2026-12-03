@@ -69,7 +69,7 @@ test('admin schedules a task for an entire week without selecting a day', async 
     }));
 });
 
-test('worker checkoff updates a shared record with the worker identity', async () => {
+test('clicking the task title checks off the shared task with the worker identity', async () => {
     mockTasks([task]);
     const tx = {
         get: jest.fn().mockResolvedValue({ exists: () => true, data: () => task }),
@@ -77,7 +77,9 @@ test('worker checkoff updates a shared record with the worker identity', async (
     };
     runTransaction.mockImplementation((db, action) => action(tx));
     render();
-    await act(async () => container.querySelector('input[type=checkbox]').click());
+    await act(async () => [...container.querySelector('[role=checkbox]').querySelectorAll('span')].find(
+        span => span.textContent === task.title
+    ).click());
     expect(tx.update).toHaveBeenCalledWith('artifacts/demo/public/data/weekly_tasks/one', {
         completedAt: 'server-time', completedByUid: worker.uid, completedByName: worker.name
     });
@@ -86,8 +88,8 @@ test('worker checkoff updates a shared record with the worker identity', async (
 test('another worker sees the shared completion but cannot undo it', () => {
     mockTasks([], [{ ...task, completedAt: { toDate: () => new Date() }, completedByUid: worker.uid, completedByName: worker.name }]);
     render({ uid: 'worker-2' });
-    const checkbox = container.querySelector('input[type=checkbox]');
-    expect(checkbox.checked).toBe(true);
+    const checkbox = container.querySelector('[role=checkbox]');
+    expect(checkbox.getAttribute('aria-checked')).toBe('true');
     expect(checkbox.disabled).toBe(true);
     expect(container.textContent).toContain('Afgevinkt door Testwerker');
 });
@@ -97,9 +99,20 @@ test('the checklist stays available through Sunday and rolls over on Amsterdam M
     mockTasks([task]);
     render();
     expect(container.querySelector('[aria-label="Taken voor deze week"] li')).not.toBeNull();
-    expect(container.querySelector('input[type=checkbox]').disabled).toBe(false);
+    expect(container.querySelector('[role=checkbox]').disabled).toBe(false);
     expect(container.textContent).not.toContain('Doorgeschoven');
     act(() => jest.advanceTimersByTime(15_000));
-    expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(1);
+    expect(container.querySelectorAll('[role=checkbox]')).toHaveLength(1);
     expect(container.textContent).toContain('Doorgeschoven');
+});
+
+test('clicking the round icon calls the same checkoff action once', async () => {
+    mockTasks([task]);
+    runTransaction.mockResolvedValue(undefined);
+    render();
+    const button = container.querySelector('[role=checkbox]');
+    expect(button.getAttribute('aria-checked')).toBe('false');
+    expect(button.querySelector('svg circle')).not.toBeNull();
+    await act(async () => button.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    expect(runTransaction).toHaveBeenCalledTimes(1);
 });
