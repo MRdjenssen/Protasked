@@ -7,6 +7,7 @@ const patches = [
   'apply-admin-calendar-overhaul.js',
   'apply-admin-extra-completion-counter.js',
   'apply-admin-button-color-tweaks.js',
+  'apply-weekly-tasks.js',
 ];
 
 for (const patch of patches) {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import WeeklyTasks from './WeeklyTasks';
 import { initializeApp } from 'firebase/app';
 import {
     getAuth,
@@ -274,6 +275,7 @@ const CalendarTaskItem = ({ task, onClick }) => {
 // --- Admin Dashboard ---
 const AdminDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
     const [view, setView] = useState('calendar');
+    const [weeklyStartDate, setWeeklyStartDate] = useState(null);
     const [templates, setTemplates] = useState([]);
     const [dailyOverrides, setDailyOverrides] = useState({});
     const [orders, setOrders] = useState([]);
@@ -363,8 +365,9 @@ const AdminDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
             </header>
 
             <div className="mb-6 border-b border-slate-200 dark:border-slate-700 flex justify-between items-center">
-                <nav className="flex space-x-4">
+                <nav className="flex flex-wrap gap-x-4">
                     <button onClick={() => setView('calendar')} className={`flex items-center gap-2 px-4 py-3 font-semibold ${view === 'calendar' ? 'text-sky-600 border-b-2 border-sky-600' : 'text-slate-500'}`}><CalendarIcon size={18}/> Schedules</button>
+                    <button onClick={() => { setWeeklyStartDate(null); setView('weekly'); }} className={`flex items-center gap-2 px-4 py-3 font-semibold ${view === 'weekly' ? 'text-sky-600 border-b-2 border-sky-600' : 'text-slate-500'}`}><ListOrdered size={18}/> Weektaken</button>
                     <button onClick={() => setView('orders')} className={`flex items-center gap-2 px-4 py-3 font-semibold ${view === 'orders' ? 'text-sky-600 border-b-2 border-sky-600' : 'text-slate-500'}`}><ShoppingCart size={18}/> Orders</button>
                     <button onClick={() => setView('manuals')} className={`flex items-center gap-2 px-4 py-3 font-semibold ${view === 'manuals' ? 'text-sky-600 border-b-2 border-sky-600' : 'text-slate-500'}`}><BookOpen size={18}/> Manuals</button>
                 </nav>
@@ -376,11 +379,19 @@ const AdminDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
             </div>
 
             {view === 'calendar' && <CalendarView currentDate={currentDate} setCurrentDate={setCurrentDate} templates={templates} dailyOverrides={dailyOverrides} onTaskClick={openTemplateModalForEdit} onDayClick={handleDayClick} />}
+            {view === 'weekly' && <WeeklyTasks db={db} appId={appId} user={user} admin initialDate={weeklyStartDate} />}
             {view === 'orders' && <OrderManagementPanel db={db} user={user} orders={orders} workers={workers} setError={setError} setMessage={setMessage} />}
             {view === 'manuals' && <ManualManagementPanel db={db} manuals={manuals} categories={manualCategories} onNew={openManualModalForNew} onEdit={openManualModalForEdit} setError={setError} setMessage={setMessage} />}
 
             {isTemplateModalOpen && <TaskTemplateModal db={db} user={user} task={editingTask} closeModal={() => setIsTemplateModalOpen(false)} setError={setError} setMessage={setMessage} />}
-            {isDailyModalOpen && <DailyTaskEditorModal db={db} user={user} selectedDate={selectedDate} closeModal={() => setIsDailyModalOpen(false)} setError={setError} />}
+            {isDailyModalOpen && <DailyTaskEditorModal db={db} user={user} selectedDate={selectedDate} openWeekly={() => {
+                const year = selectedDate.getFullYear();
+                const month = String(selectedDate.getMonth() + 1).padStart(2, '0');
+                const day = String(selectedDate.getDate()).padStart(2, '0');
+                setWeeklyStartDate(year + '-' + month + '-' + day);
+                setIsDailyModalOpen(false);
+                setView('weekly');
+            }} closeModal={() => setIsDailyModalOpen(false)} setError={setError} />}
             {isManualModalOpen && <ManualModal db={db} user={user} manual={editingManual} categories={manualCategories} closeModal={() => setIsManualModalOpen(false)} setError={setError} setMessage={setMessage} />}
         </div>
     );
