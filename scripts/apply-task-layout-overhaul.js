@@ -48,24 +48,53 @@ const sortDailyTasks = (a, b) => {
 
 const WorkerDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
     const [view, setView] = useState('tasks');
-    const [currentDate, setCurrentDate] = useState(new Date());
-    const [dailyTasks, setDailyTasks] = useState([]);
+    const [today, setToday] = useState(() => new Date());
+    const [dayOffset, setDayOffset] = useState(0);
+    const currentDate = useMemo(() => addDays(today, dayOffset), [today, dayOffset]);
+    const [savedSchedule, setSavedSchedule] = useState(null);
+    const [dailyTemplateState, setDailyTemplateState] = useState({ tasks: [], loading: true, failed: false });
     const [myOrders, setMyOrders] = useState([]);
     const [manuals, setManuals] = useState([]);
     const [manualCategories, setManualCategories] = useState([]);
     const [completions, setCompletions] = useState({});
-    const [isLoading, setIsLoading] = useState(true);
+    const selectedDateStr = toDateString(currentDate);
+    const scheduleKey = dailyScheduleDocumentKey(currentDate);
+    const savedForDate = savedSchedule?.date === scheduleKey ? savedSchedule : null;
+    const needsTemplates = savedForDate && !savedForDate.failed && savedForDate.tasks === null &&
+        isInAutomaticPlanningWindow(currentDate, today);
+    const isLoading = !savedForDate || (needsTemplates && dailyTemplateState.loading);
+    const dailyLoadError = savedForDate?.failed || (needsTemplates && dailyTemplateState.failed);
+    const dailyTasks = useMemo(() => resolveWorkerDailyTasks({
+        savedTasks: savedForDate && !savedForDate.failed ? savedForDate.tasks : [],
+        templates: dailyTemplateState.tasks,
+        date: currentDate,
+        today
+    }), [savedForDate, dailyTemplateState.tasks, currentDate, today]);
+
+    useEffect(() => {
+        const refreshToday = () => {
+            const now = new Date();
+            setToday(previous => previous.toDateString() === now.toDateString() ? previous : now);
+        };
+        const timer = setInterval(refreshToday, 15000);
+        window.addEventListener('focus', refreshToday);
+        return () => { clearInterval(timer); window.removeEventListener('focus', refreshToday); };
+    }, []);
+
+    useEffect(() => {
+        if (!db) return;
+        return onSnapshot(doc(db, 'artifacts/' + appId + '/public/data/task_templates_config', 'all_templates'), (snapshot) => {
+            setDailyTemplateState({ tasks: snapshot.exists() ? snapshot.data().templates || [] : [], loading: false, failed: false });
+        }, () => setDailyTemplateState({ tasks: [], loading: false, failed: true }));
+    }, [db]);
 
     useEffect(() => {
         if (!db || !user) return;
 
-        const selectedDateStr = toDateString(currentDate);
-        setIsLoading(true);
-
-        const unsubTasks = onSnapshot(doc(db, 'artifacts/' + appId + '/public/data/daily_tasks', selectedDateStr), (docSnap) => {
-            setDailyTasks(docSnap.exists() ? docSnap.data().tasks || [] : []);
-            setIsLoading(false);
-        }, () => setIsLoading(false));
+        const unsubTasks = onSnapshot(doc(db, 'artifacts/' + appId + '/public/data/daily_tasks', scheduleKey), (docSnap) => {
+            if (!docSnap.exists() && docSnap.metadata.fromCache) return;
+            setSavedSchedule({ date: scheduleKey, tasks: docSnap.exists() ? docSnap.data().tasks || [] : null });
+        }, () => setSavedSchedule({ date: scheduleKey, failed: true }));
 
         const qCompletions = query(collection(db, 'artifacts/' + appId + '/users/' + user.uid + '/completions'), where('date', '==', selectedDateStr));
         const unsubCompletions = onSnapshot(qCompletions, (snapshot) => {
@@ -92,7 +121,7 @@ const WorkerDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
         });
 
         return () => { unsubTasks(); unsubCompletions(); unsubOrders(); unsubManuals(); unsubCategories(); };
-    }, [db, user, currentDate]);
+    }, [db, user, scheduleKey, selectedDateStr]);
 
     const toggleCompletion = async (task) => {
         if (!db || !user) return;
@@ -104,7 +133,7 @@ const WorkerDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
         } catch (err) { setError('Could not update task status.'); }
     };
 
-    const changeDay = (offset) => setCurrentDate(prev => addDays(prev, offset));
+    const changeDay = (offset) => setDayOffset(previous => previous + offset);
 
     const mergedTasks = useMemo(() => dailyTasks.map(task => ({ ...task, completed: !!completions[task.id] })), [dailyTasks, completions]);
     const extraTasks = useMemo(() => mergedTasks.filter(t => t.isOneOff === true).sort(sortDailyTasks), [mergedTasks]);
@@ -117,7 +146,7 @@ const WorkerDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
 
     const allTasksEmpty = !isLoading && dailyTasks.length === 0;
     const formattedDate = currentDate.toLocaleDateString('nl-NL', { weekday: 'long', month: 'long', day: 'numeric' });
-    const isToday = toDateString(currentDate) === toDateString(new Date());
+    const isToday = dayOffset === 0;
 
     return (
         <div className="p-4 sm:p-8">
@@ -142,15 +171,15 @@ const WorkerDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
                             <h2 className="text-2xl font-bold text-slate-800 dark:text-white">Taken - <span className="font-normal text-slate-500 capitalize">{formattedDate}</span></h2>
                         </div>
                         <div className="flex items-center gap-2">
-                            <button onClick={() => changeDay(-1)} className="p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400"><ChevronLeft/></button>
-                            <button onClick={() => changeDay(1)} className="p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400"><ChevronRight/></button>
+                            <button aria-label="Vorige dag" onClick={() => changeDay(-1)} className="p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400"><ChevronLeft/></button>
+                            <button aria-label="Volgende dag" onClick={() => changeDay(1)} className="p-2 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400"><ChevronRight/></button>
                         </div>
                     </div>
                     {isLoading ? <div className="p-8 text-center">Taken laden...</div> : allTasksEmpty ? (
                         <div className="text-center p-12 bg-white dark:bg-slate-800 rounded-xl shadow-lg">
                             <CalendarIcon size={48} className="mx-auto text-slate-400"/>
-                            <h2 className="mt-4 text-xl font-semibold text-slate-700 dark:text-slate-200">Geen taken ingepland</h2>
-                            <p className="mt-2 text-slate-500">De admin heeft voor deze dag nog geen planning aangemaakt.</p>
+                            <h2 className="mt-4 text-xl font-semibold text-slate-700 dark:text-slate-200">{dailyLoadError ? 'Dagtaken niet beschikbaar' : 'Geen taken ingepland'}</h2>
+                            <p className="mt-2 text-slate-500">{dailyLoadError ? 'De dagplanning kon niet worden geladen.' : 'Deze dag heeft geen geplande taken. Vaste taken zijn automatisch tot twee weken vooruit zichtbaar.'}</p>
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
@@ -207,23 +236,27 @@ const TaskSection = ({ title, subtitle, tasks, icon, onToggle, emptyText, highli
 const dailyReplacement = String.raw`// --- Daily Task Editor Modal ---
 const DAILY_TASK_ADMIN_OVERHAUL = true;
 
-const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) => {
+const DailyTaskEditorModal = ({ db, user, selectedDate, templates, closeModal, setError }) => {
     const [dailyData, setDailyData] = useState({ tasks: [], dayTitle: '' });
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [editingTaskId, setEditingTaskId] = useState(null);
-    const selectedDateStr = toDateString(selectedDate);
+    const selectedDateStr = dailyScheduleDocumentKey(selectedDate);
 
     useEffect(() => {
         const dailyTasksDocRef = doc(db, 'artifacts/' + appId + '/public/data/daily_tasks', selectedDateStr);
         const unsub = onSnapshot(dailyTasksDocRef, (docSnap) => {
             if (docSnap.exists()) {
                 setDailyData({ tasks: docSnap.data().tasks || [], dayTitle: docSnap.data().dayTitle || '' });
+            } else {
+                if (docSnap.metadata.fromCache) return;
+                setDailyData({ tasks: templates.filter(task => task.isOneOff !== true && shouldTaskAppearOn(task, selectedDate)), dayTitle: '' });
             }
             setIsLoading(false);
-        }, () => setIsLoading(false));
+        }, () => { setLoadFailed(true); setIsLoading(false); });
         return () => unsub();
-    }, [db, selectedDateStr]);
+    }, [db, selectedDate, selectedDateStr, templates]);
 
     const regularTasks = useMemo(() => dailyData.tasks.filter(task => task.isOneOff !== true), [dailyData.tasks]);
     const groupedRegularTasks = useMemo(() => ({
@@ -268,7 +301,7 @@ const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) 
                     <button onClick={closeModal} className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700"><X className="text-slate-500"/></button>
                 </header>
                 <main className="p-6 space-y-5 overflow-y-auto flex-grow">
-                    {isLoading ? <p>Laden...</p> : (
+                    {isLoading ? <p>Laden...</p> : loadFailed ? <p role="alert">De dagplanning kon niet worden geladen.</p> : (
                         <>
                             <div>
                                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Dag titel (optioneel)</label>
@@ -304,7 +337,7 @@ const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) 
                 </main>
                 <footer className="flex justify-end items-center p-4 border-t dark:border-slate-700 gap-4 flex-shrink-0">
                      <button onClick={closeModal} className="btn-secondary">Annuleren</button>
-                     <button onClick={handleSaveChanges} disabled={isSaving} className="btn-primary flex items-center gap-2"><Save size={16}/> {isSaving ? 'Opslaan...' : 'Wijzigingen opslaan'}</button>
+                     <button onClick={handleSaveChanges} disabled={isSaving || isLoading || loadFailed} className="btn-primary flex items-center gap-2"><Save size={16}/> {isSaving ? 'Opslaan...' : 'Wijzigingen opslaan'}</button>
                 </footer>
             </div>
         </div>

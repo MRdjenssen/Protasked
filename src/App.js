@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import WeeklyTasks from './WeeklyTasks';
+import { dailyScheduleDocumentKey, isInAutomaticPlanningWindow, resolveWorkerDailyTasks, shouldTaskAppearOn } from './dailyTaskSchedule';
 import { initializeApp } from 'firebase/app';
 import {
     getAuth,
@@ -45,41 +46,6 @@ const addDays = (date, days) => {
     const result = new Date(date);
     result.setDate(result.getDate() + days);
     return result;
-};
-
-// --- Helper Function ---
-const shouldTaskAppearOn = (task, date) => {
-    const startDate = new Date(task.startDate + 'T00:00:00');
-    const checkDate = new Date(date);
-    checkDate.setHours(0, 0, 0, 0);
-
-    if (checkDate < startDate) return false;
-
-    switch(task.repeatRule?.type) {
-        case 'daily': return true;
-        case 'bi-daily': {
-            const diffTime = Math.abs(checkDate - startDate);
-            const diffDays = Math.floor(diffTime / (1000 * 60 * 60 * 24));
-            return diffDays % 2 === 0;
-        }
-        case 'weekly': return checkDate.getDay() === startDate.getDay();
-        case 'bi-weekly': {
-            const diffTime = Math.abs(checkDate - startDate);
-            const diffWeeks = Math.floor(diffTime / (1000 * 60 * 60 * 24 * 7));
-            return checkDate.getDay() === startDate.getDay() && diffWeeks % 2 === 0;
-        }
-        case 'monthly': return checkDate.getDate() === startDate.getDate();
-        case 'bi-monthly': {
-            const monthDiff = (checkDate.getFullYear() - startDate.getFullYear()) * 12 + checkDate.getMonth() - startDate.getMonth();
-            return checkDate.getDate() === startDate.getDate() && monthDiff % 2 === 0;
-        }
-        case 'yearly': return checkDate.getDate() === startDate.getDate() && checkDate.getMonth() === startDate.getMonth();
-        case 'bi-yearly': {
-            const yearDiff = checkDate.getFullYear() - startDate.getFullYear();
-            return checkDate.getDate() === startDate.getDate() && checkDate.getMonth() === startDate.getMonth() && yearDiff % 2 === 0;
-        }
-        default: return toDateString(checkDate) === toDateString(startDate);
-    }
 };
 
 // --- Main App Component ---
@@ -331,25 +297,13 @@ const AdminDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
     const openManualModalForNew = () => { setEditingManual(null); setIsManualModalOpen(true); };
     const openManualModalForEdit = (manual) => { setEditingManual(manual); setIsManualModalOpen(true); };
 
-    const handleDayClick = async (date) => {
+    const handleDayClick = (date) => {
         const today = new Date();
         const twoMonthsFromNow = new Date(today.getFullYear(), today.getMonth() + 2, today.getDate());
-
         if (date > twoMonthsFromNow) {
-            setError("Cannot generate tasks more than two months in advance.");
+            setError("Je kunt een dag maximaal twee maanden vooruit aanpassen.");
             return;
         }
-
-        const dateStr = toDateString(date);
-        const dailyTasksDocRef = doc(db, `artifacts/${appId}/public/data/daily_tasks`, dateStr);
-        try {
-            const docSnap = await getDoc(dailyTasksDocRef);
-            if (!docSnap.exists()) {
-                const tasksForDay = templates.filter(template => shouldTaskAppearOn(template, date));
-                await setDoc(dailyTasksDocRef, { tasks: tasksForDay, createdAt: Timestamp.now(), createdBy: user.uid });
-                setMessage(`Schedule for ${dateStr} auto-generated.`);
-            }
-        } catch (err) { setError("Failed to auto-generate schedule."); return; }
         setSelectedDate(date);
         setIsDailyModalOpen(true);
     };
@@ -400,7 +354,7 @@ const AdminDashboard = ({ db, user, handleLogout, setError, setMessage }) => {
             {view === 'manuals' && <ManualManagementPanel db={db} manuals={manuals} categories={manualCategories} onNew={openManualModalForNew} onEdit={openManualModalForEdit} setError={setError} setMessage={setMessage} />}
 
             {isTemplateModalOpen && <TaskTemplateModal db={db} user={user} task={editingTask} closeModal={() => setIsTemplateModalOpen(false)} setError={setError} setMessage={setMessage} />}
-            {isDailyModalOpen && <DailyTaskEditorModal db={db} user={user} selectedDate={selectedDate} closeModal={() => setIsDailyModalOpen(false)} setError={setError} />}
+            {isDailyModalOpen && <DailyTaskEditorModal db={db} user={user} selectedDate={selectedDate} templates={templates} closeModal={() => setIsDailyModalOpen(false)} setError={setError} />}
             {isManualModalOpen && <ManualModal db={db} user={user} manual={editingManual} categories={manualCategories} closeModal={() => setIsManualModalOpen(false)} setError={setError} setMessage={setMessage} />}
         </div>
     );
