@@ -17,7 +17,7 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
     const [today, setToday] = useState(amsterdamDateKey);
     const currentMonday = mondayOf(today);
     const [selectedWeek, setSelectedWeek] = useState(() => initialWeek || null);
-    const monday = selectedWeek || currentMonday;
+    const monday = (admin && selectedWeek) || currentMonday;
     const [loaded, setLoaded] = useState({});
     const [loadError, setLoadError] = useState(false);
     const [actionError, setActionError] = useState('');
@@ -148,14 +148,14 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
                     });
                 }}>+ Weektaak</button>}
             </div>
-            <div className="my-3 flex flex-wrap items-center gap-x-3">
+            {admin && <div className="my-3 flex flex-wrap items-center gap-x-3">
                 <button type="button" className={linkClass} disabled={pending} aria-label="Vorige week" onClick={() => changeWeek(-1)}>‹</button>
                 <span className="text-sm font-semibold text-slate-700 dark:text-slate-100">{labelWeek(monday)} <span className="block font-normal">{labelDate(monday)} t/m {labelDate(addCalendarDays(monday, 6))}</span></span>
                 <button type="button" className={linkClass} disabled={pending} aria-label="Volgende week" onClick={() => changeWeek(1)}>›</button>
                 {monday !== currentMonday && <button type="button" className={linkClass} disabled={pending} onClick={() => {
                     setSelectedWeek(null); setForm(null); setRemoveId(null);
                 }}>Deze week</button>}
-            </div>
+            </div>}
             {loadError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">Weektaken konden niet worden geladen.</p>}
             {actionError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{actionError}</p>}
             {admin && form && <form onSubmit={save} className="mb-4 flex flex-wrap items-end gap-3 rounded-lg bg-slate-100 p-3 dark:bg-slate-700">
@@ -177,7 +177,7 @@ export default function WeeklyTasks({ db, appId, user, admin = false, initialWee
             {!ready && !loadError && <p role="status" className="text-sm text-slate-500">Weektaken laden…</p>}
             {ready && (schedule.length === 0 ?
                 <p className="text-sm text-slate-500 dark:text-slate-400">Geen taken voor deze week.</p> :
-                <ul className="divide-y divide-slate-200 dark:divide-slate-700" aria-label="Taken voor deze week">
+                <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-700" aria-label="Taken voor deze week">
                     {schedule.map(task => <li key={task.id} className="flex flex-wrap items-center gap-x-2 py-1 text-slate-800 dark:text-slate-100">
                         {admin ? <WeeklyTaskDetails task={task} /> :
                             <button type="button" role="checkbox" aria-checked={task.doneThisWeek} aria-label={task.title}

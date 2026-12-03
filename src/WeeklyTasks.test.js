@@ -15,7 +15,7 @@ jest.mock('firebase/firestore', () => ({
     where: (field, comparison) => comparison
 }));
 
-const record = (data) => ({ id: 'one', data: () => data });
+const record = (data) => ({ id: data.testId || 'one', data: () => data });
 const task = { title: 'Reinig de stofzuigers', scheduledWeek: '2026-11-30', priority: 'medium', completedAt: null };
 const worker = { uid: 'worker-1', name: 'Testwerker' };
 let container;
@@ -115,4 +115,22 @@ test('clicking the round icon calls the same checkoff action once', async () => 
     expect(button.querySelector('svg circle')).not.toBeNull();
     await act(async () => button.querySelector('svg').dispatchEvent(new MouseEvent('click', { bubbles: true })));
     expect(runTransaction).toHaveBeenCalledTimes(1);
+});
+
+test('workers see only this week, without the week number or navigation', () => {
+    mockTasks([task, { ...task, title: 'Volgende week', scheduledWeek: '2026-12-07', testId: 'future' }]);
+    render(worker, false, '2026-12-07');
+    expect(container.querySelectorAll('[role=checkbox]')).toHaveLength(1);
+    expect(container.querySelector('[role=checkbox]').textContent).toContain(task.title);
+    expect(container.textContent).not.toContain('Week 49');
+    expect(container.querySelector('[aria-label="Vorige week"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Volgende week"]')).toBeNull();
+});
+
+test('admins can still navigate weeks', () => {
+    mockTasks([]);
+    render({ uid: 'admin' }, true);
+    expect(container.textContent).toContain('Week 49');
+    act(() => container.querySelector('[aria-label="Volgende week"]').click());
+    expect(container.textContent).toContain('Week 50');
 });
