@@ -35,19 +35,4 @@ replace(
   '                            </div>\n                        </div>\n                    )}\n                </>',
   '                            </div>\n                        )}\n                    </div>\n                </>'
 );
-replace('const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) => {',
-  'const DailyTaskEditorModal = ({ db, user, selectedDate, openWeekly, closeModal, setError }) => {');
-replace(`    const handleAddOneOffTask = () => {
-        const newTask = { id: crypto.randomUUID(), text: '', priority: 'medium', isOneOff: true };
-        setDailyData(prev => ({ ...prev, tasks: [...prev.tasks, newTask] }));
-        setEditingTaskId(newTask.id);
-    };
-
-`, '');
-replace('Extra losse taken</h3>', 'Eerder ingeplande losse taken</h3>');
-replace('Eenmalige taken voor deze specifieke dag. Geen dagdeel nodig.',
-  'Bestaande losse taken blijven hier staan. Nieuwe taken plan je bij Weektaken.');
-replace('<button onClick={handleAddOneOffTask} className="btn-primary flex items-center gap-2 flex-shrink-0"><Plus size={16}/> Losse taak</button>',
-  '<button onClick={openWeekly} className="btn-primary flex items-center gap-2 flex-shrink-0"><ListOrdered size={16}/> Weektaken</button>');
-
 fs.writeFileSync(appPath, app);

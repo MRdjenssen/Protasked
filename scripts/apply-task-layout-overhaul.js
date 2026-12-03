@@ -225,19 +225,12 @@ const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) 
         return () => unsub();
     }, [db, selectedDateStr]);
 
-    const oneOffTasks = useMemo(() => dailyData.tasks.filter(task => task.isOneOff === true), [dailyData.tasks]);
     const regularTasks = useMemo(() => dailyData.tasks.filter(task => task.isOneOff !== true), [dailyData.tasks]);
     const groupedRegularTasks = useMemo(() => ({
         morning: regularTasks.filter(task => task.timeOfDay === 'morning'),
         afternoon: regularTasks.filter(task => task.timeOfDay === 'afternoon'),
         night: regularTasks.filter(task => task.timeOfDay === 'night'),
     }), [regularTasks]);
-
-    const handleAddOneOffTask = () => {
-        const newTask = { id: crypto.randomUUID(), text: '', priority: 'medium', isOneOff: true };
-        setDailyData(prev => ({ ...prev, tasks: [...prev.tasks, newTask] }));
-        setEditingTaskId(newTask.id);
-    };
 
     const handleUpdateTask = (updatedTask) => {
         setDailyData(prev => ({ ...prev, tasks: prev.tasks.map(t => t.id === updatedTask.id ? updatedTask : t) }));
@@ -269,7 +262,7 @@ const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) 
             <div className="bg-white dark:bg-slate-800 rounded-lg shadow-xl w-full max-w-5xl flex flex-col" style={{height: '90vh'}}>
                 <header className="flex justify-between items-center p-4 border-b dark:border-slate-700 flex-shrink-0">
                     <div>
-                        <h2 className="text-xl font-bold text-slate-800 dark:text-white">Dag beheren</h2>
+                        <h2 className="text-xl font-bold text-slate-800 dark:text-white">Dagtaken beheren</h2>
                         <p className="text-slate-500 dark:text-slate-400 capitalize">{selectedDate.toLocaleDateString('nl-NL', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
                     </div>
                     <button onClick={closeModal} className="p-1 rounded-full hover:bg-slate-200 dark:hover:bg-slate-700"><X className="text-slate-500"/></button>
@@ -281,54 +274,31 @@ const DailyTaskEditorModal = ({ db, user, selectedDate, closeModal, setError }) 
                                 <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">Dag titel (optioneel)</label>
                                 <input type="text" value={dailyData.dayTitle} onChange={handleTitleChange} placeholder="Bijv. Onderhoudsdag" className="w-full input-style"/>
                             </div>
-                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                <section className="rounded-xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/50 dark:bg-indigo-900/10 p-4">
-                                    <div className="flex items-start justify-between gap-3 mb-4">
-                                        <div>
-                                            <h3 className="text-lg font-bold text-slate-800 dark:text-white">Extra losse taken</h3>
-                                            <p className="text-sm text-slate-500 dark:text-slate-400">Eenmalige taken voor deze specifieke dag. Geen dagdeel nodig.</p>
+                            <section className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
+                                <div className="mb-4">
+                                    <h3 className="text-lg font-bold text-slate-800 dark:text-white">Vaste taken voor deze dag</h3>
+                                    <p className="text-sm text-slate-500 dark:text-slate-400">Deze taken blijven gegroepeerd per dagdeel.</p>
+                                </div>
+                                {['morning', 'afternoon', 'night'].map(timeOfDay => (
+                                    <div key={timeOfDay} className="mb-5 last:mb-0">
+                                        <h4 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 pb-2 mb-2">
+                                            {taskTimeOfDayIcons[timeOfDay]} {taskTimeOfDayLabels[timeOfDay]}
+                                        </h4>
+                                        <div className="space-y-2">
+                                            {groupedRegularTasks[timeOfDay].length > 0 ? groupedRegularTasks[timeOfDay].map(task => (
+                                                <EditableTaskItem
+                                                    key={task.id}
+                                                    task={task}
+                                                    onUpdate={handleUpdateTask}
+                                                    onDelete={handleDeleteTask}
+                                                    isEditing={editingTaskId === task.id}
+                                                    setEditing={setEditingTaskId}
+                                                />
+                                            )) : <p className="text-sm text-slate-400 py-3">Geen vaste taken voor {taskTimeOfDayLabels[timeOfDay].toLowerCase()}.</p>}
                                         </div>
-                                        <button onClick={handleAddOneOffTask} className="btn-primary flex items-center gap-2 flex-shrink-0"><Plus size={16}/> Losse taak</button>
                                     </div>
-                                    <div className="space-y-2">
-                                        {oneOffTasks.length > 0 ? oneOffTasks.map(task => (
-                                            <EditableTaskItem
-                                                key={task.id}
-                                                task={task}
-                                                onUpdate={handleUpdateTask}
-                                                onDelete={handleDeleteTask}
-                                                isEditing={editingTaskId === task.id}
-                                                setEditing={setEditingTaskId}
-                                            />
-                                        )) : <p className="text-center py-8 text-slate-500 bg-white/70 dark:bg-slate-800/50 rounded-lg">Nog geen extra losse taken.</p>}
-                                    </div>
-                                </section>
-                                <section className="rounded-xl border border-slate-200 dark:border-slate-700 p-4">
-                                    <div className="mb-4">
-                                        <h3 className="text-lg font-bold text-slate-800 dark:text-white">Vaste taken voor deze dag</h3>
-                                        <p className="text-sm text-slate-500 dark:text-slate-400">Deze taken blijven gegroepeerd per dagdeel.</p>
-                                    </div>
-                                    {['morning', 'afternoon', 'night'].map(timeOfDay => (
-                                        <div key={timeOfDay} className="mb-5 last:mb-0">
-                                            <h4 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-700 pb-2 mb-2">
-                                                {taskTimeOfDayIcons[timeOfDay]} {taskTimeOfDayLabels[timeOfDay]}
-                                            </h4>
-                                            <div className="space-y-2">
-                                                {groupedRegularTasks[timeOfDay].length > 0 ? groupedRegularTasks[timeOfDay].map(task => (
-                                                    <EditableTaskItem
-                                                        key={task.id}
-                                                        task={task}
-                                                        onUpdate={handleUpdateTask}
-                                                        onDelete={handleDeleteTask}
-                                                        isEditing={editingTaskId === task.id}
-                                                        setEditing={setEditingTaskId}
-                                                    />
-                                                )) : <p className="text-sm text-slate-400 py-3">Geen vaste taken voor {taskTimeOfDayLabels[timeOfDay].toLowerCase()}.</p>}
-                                            </div>
-                                        </div>
-                                    ))}
-                                </section>
-                            </div>
+                                ))}
+                            </section>
                         </>
                     )}
                 </main>
